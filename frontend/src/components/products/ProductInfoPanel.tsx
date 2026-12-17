@@ -27,12 +27,14 @@ import { Product } from '@/types/api';
 import { toast } from 'sonner';
 import { useStoreSettings } from '@/store/useSettingsStore';
 import { freeShippingText } from '@/lib/storeSettings';
+import { colorImageIndex, productImages } from '@/lib/productImages';
 
 interface ProductInfoPanelProps {
   readonly product: Product;
   readonly averageRating: number;
   readonly reviewCount: number;
   readonly onViewReviews?: () => void;
+  readonly onColorChange?: (color: string) => void;
 }
 
 export function ProductInfoPanel({
@@ -40,6 +42,7 @@ export function ProductInfoPanel({
   averageRating,
   reviewCount,
   onViewReviews,
+  onColorChange,
 }: ProductInfoPanelProps) {
   const router = useRouter();
   const { addItem } = useCartStore();
@@ -74,13 +77,24 @@ export function ProductInfoPanel({
     return () => clearTimeout(timer);
   }, [justAdded]);
 
+  const handleColorChange = (color: string) => {
+    setSelectedColor(color);
+    onColorChange?.(color);
+  };
+
+  const cartImage = () => {
+    const images = productImages(product);
+    const index = colorImageIndex(images, selectedColor);
+    return index === undefined ? images[0] || '' : images[index];
+  };
+
   const handleAddToCart = () => {
     if (!inStock) return;
     addItem({
       id: product.id,
       name: product.name,
       price: pricing.current,
-      image: product.imageUrl || product.images[0] || '',
+      image: cartImage(),
       quantity,
       size: selectedSize,
       color: selectedColor,
@@ -150,7 +164,7 @@ export function ProductInfoPanel({
             <SwatchGroup
               label="Color"
               value={selectedColor}
-              onValueChange={setSelectedColor}
+              onValueChange={handleColorChange}
               options={product.colors}
             />
           )}

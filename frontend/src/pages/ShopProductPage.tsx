@@ -36,6 +36,7 @@ import NotFoundPage from '@/pages/NotFoundPage';
 import { Seo, SITE_URL } from '@/components/common/Seo';
 import { useStoreSettings } from '@/store/useSettingsStore';
 import { freeShippingText } from '@/lib/storeSettings';
+import { colorImageIndex, productImages } from '@/lib/productImages';
 
 export default function ShopProductPage() {
   const { id } = useParams<{ id: string }>();
@@ -45,6 +46,7 @@ export default function ShopProductPage() {
   const [relatedProducts, setRelatedProducts] = useState<Product[]>([]);
   const [reviewStats, setReviewStats] = useState<ProductReviewStats | null>(null);
   const [activeTab, setActiveTab] = useState('description');
+  const [colorChoice, setColorChoice] = useState<{ productId: string; color: string } | null>(null);
   const settings = useStoreSettings();
 
   const viewReviews = () => {
@@ -99,8 +101,10 @@ export default function ShopProductPage() {
   }
   if (!product) return <NotFoundPage />;
 
-  const images =
-    product.images.length > 0 ? product.images : product.imageUrl ? [product.imageUrl] : [];
+  const images = productImages(product);
+  const activeColor =
+    colorChoice?.productId === product.id ? colorChoice.color : (product.colors[0] ?? '');
+  const activeImageIndex = colorImageIndex(images, activeColor);
   const pricing = getProductPricing(product);
   const averageRating = reviewStats?.stats.averageRating ?? 0;
   const reviewCount = reviewStats?.stats.totalReviews ?? 0;
@@ -178,6 +182,7 @@ export default function ShopProductPage() {
                 name={product.name}
                 hasDiscount={pricing.discountPct > 0}
                 discountPct={pricing.discountPct}
+                activeIndex={activeImageIndex}
               />
             </div>
             <ProductInfoPanel
@@ -186,6 +191,7 @@ export default function ShopProductPage() {
               averageRating={averageRating}
               reviewCount={reviewCount}
               onViewReviews={viewReviews}
+              onColorChange={(color) => setColorChoice({ productId: product.id, color })}
             />
           </div>
 
