@@ -1,57 +1,101 @@
-name: Deploy CaddyComfort — Production
+name: Deploy CaddyComfort Production
 
 on:
   push:
     branches:
-      - main # deploy on pushes to main
+      - main
+
+concurrency:
+  group: deploy-production
+  cancel-in-progress: false
+
+permissions:
+  contents: read
 
 jobs:
-  deploy:
+  test:
     runs-on: ubuntu-latest
-    env:
-      DEPLOY_GHCR_USERNAME: ${{ secrets.DEPLOY_GHCR_USERNAME }}
-      DEPLOY_GHCR_TOKEN: ${{ secrets.DEPLOY_GHCR_TOKEN }}
-
+    timeout-minutes: 15
     steps:
-      # Step 1: Checkout code
       - name: Checkout repository
-        uses: actions/checkout@v3
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
-      # Step 2: Set image tags
+      - name: Set up Node.js
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 20
+          cache: npm
+          cache-dependency-path: |
+            backend/package-lock.json
+            frontend/package-lock.json
+
+      - name: Install backend dependencies
+        working-directory: backend
+        run: npm ci
+
+      - name: Generate Prisma client
+        working-directory: backend
+        run: npx prisma generate
+
+      - name: Type check backend
+        working-directory: backend
+        run: npm run type-check
+
+      - name: Lint backend
+        working-directory: backend
+        run: npm run lint
+
+      - name: Install frontend dependencies
+        working-directory: frontend
+        run: npm ci
+
+      - name: Lint frontend
+        working-directory: frontend
+        run: npm run lint
+
+      - name: Build frontend
+        working-directory: frontend
+        run: npm run build
+
+  deploy:
+    needs: test
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
       - name: Set image tags
         id: meta
         run: |
           SHORT_SHA=$(git rev-parse --short HEAD)
           echo "short_sha=$SHORT_SHA" >> $GITHUB_OUTPUT
-          echo "branch_tag=main" >> $GITHUB_OUTPUT
+          echo "env_tag=production" >> $GITHUB_OUTPUT
 
-      # Step 3: Login to GitHub Container Registry
       - name: Log in to GHCR
-        uses: docker/login-action@v3
+        uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3.7.0
         with:
           registry: ghcr.io
-          username: ${{ secrets.GHCR_OWNER }} # org name, e.g., afrisinc
-          password: ${{ secrets.GHCR_TOKEN }} # your PAT
+          username: ${{ secrets.GHCR_OWNER }}
+          password: ${{ secrets.GHCR_TOKEN }}
 
-      # Step 4: Set up Buildx for layer caching
       - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@v3
+        uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3.12.0
 
-      # Step 5: Build and push backend image
       - name: Build and push backend image
-        uses: docker/build-push-action@v6
+        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6.19.2
         with:
           context: ./backend
           push: true
           tags: |
             ghcr.io/${{ secrets.GHCR_OWNER }}/caddycomfort-backend:${{ steps.meta.outputs.short_sha }}
-            ghcr.io/${{ secrets.GHCR_OWNER }}/caddycomfort-backend:${{ steps.meta.outputs.branch_tag }}
-          cache-from: type=gha,scope=backend
-          cache-to: type=gha,mode=max,scope=backend
+            ghcr.io/${{ secrets.GHCR_OWNER }}/caddycomfort-backend:${{ steps.meta.outputs.env_tag }}
+            ghcr.io/${{ secrets.GHCR_OWNER }}/caddycomfort-backend:main
+          cache-from: type=gha,scope=caddycomfort-backend-production
+          cache-to: type=gha,mode=max,scope=caddycomfort-backend-production
 
-      # Step 6: Build and push frontend image
       - name: Build and push frontend image
-        uses: docker/build-push-action@v6
+        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6.19.2
         with:
           context: ./frontend
           push: true
@@ -61,59 +105,7 @@ jobs:
             BACKEND_INTERNAL_URL=http://caddycomfort-backend:5000
           tags: |
             ghcr.io/${{ secrets.GHCR_OWNER }}/caddycomfort-frontend:${{ steps.meta.outputs.short_sha }}
-            ghcr.io/${{ secrets.GHCR_OWNER }}/caddycomfort-frontend:${{ steps.meta.outputs.branch_tag }}
-          cache-from: type=gha,scope=frontend
-          cache-to: type=gha,mode=max,scope=frontend
-
-      # Step 7: SSH deploy to VPS
-      - name: Deploy to VPS
-        uses: appleboy/ssh-action@v1.2.0
-        with:
-          host: ${{ secrets.VPS_HOST }}
-          username: ${{ secrets.VPS_USER }}
-          key: ${{ secrets.VPS_SSH_KEY }}
-          port: 22
-          timeout: 30s
-          command_timeout: 10m
-
-          # 🔐 PASS DEPLOY CREDS TO VPS
-          envs: DEPLOY_GHCR_USERNAME,DEPLOY_GHCR_TOKEN
-          script: |
-            set -e
-            APP_PATH="${{ secrets.VPS_APP_PATH }}/caddycomfort/production"
-            cd $APP_PATH
-
-            echo "$DEPLOY_GHCR_TOKEN" | docker login ghcr.io -u "$DEPLOY_GHCR_USERNAME" --password-stdin
-
-            # Export required environment variables for docker-compose
-            export GHCR_OWNER="${{ secrets.GHCR_OWNER }}"
-            export IMAGE_TAG="${{ steps.meta.outputs.short_sha }}"
-
-            # afrisinc_net is declared external; compose errors out instead of
-            # creating it, so make sure it is there before pulling.
-            docker network inspect afrisinc_net >/dev/null 2>&1 \
-              || docker network create afrisinc_net
-
-            docker compose pull
-
-            # Apply pending prisma migrations before the new code serves traffic
-            docker compose --profile migrate run --rm migrate
-
-            docker compose up -d --remove-orphans
-
-            # Fail the deploy if the stack does not actually come up healthy
-            PORT=$(grep -E '^FRONTEND_PORT=' .env | cut -d= -f2 || true)
-            PORT=${PORT:-5001}
-            for i in $(seq 1 24); do
-              if curl -fsS "http://127.0.0.1:${PORT}/api/health" >/dev/null 2>&1; then
-                echo "✅ frontend up and proxying to the API"
-                docker image prune -af
-                exit 0
-              fi
-              sleep 5
-            done
-
-            echo "❌ stack did not become healthy within 2 minutes"
-            docker compose ps
-            docker compose logs --tail=120
-            exit 1
+            ghcr.io/${{ secrets.GHCR_OWNER }}/caddycomfort-frontend:${{ steps.meta.outputs.env_tag }}
+            ghcr.io/${{ secrets.GHCR_OWNER }}/caddycomfort-frontend:main
+          cache-from: type=gha,scope=caddycomfort-frontend-production
+          cache-to: type=gha,mode=max,scope=caddycomfort-frontend-production
