@@ -9,11 +9,24 @@ interface ProductGalleryProps {
   readonly name: string;
   readonly hasDiscount: boolean;
   readonly discountPct: number;
+  readonly activeIndex?: number;
 }
 
-export function ProductGallery({ images, name, hasDiscount, discountPct }: ProductGalleryProps) {
-  const [selectedImage, setSelectedImage] = useState(0);
+export function ProductGallery({
+  images,
+  name,
+  hasDiscount,
+  discountPct,
+  activeIndex,
+}: ProductGalleryProps) {
+  const [selectedImage, setSelectedImage] = useState(activeIndex ?? 0);
+  const [syncedIndex, setSyncedIndex] = useState(activeIndex);
   const lightbox = useImageLightbox();
+
+  if (activeIndex !== syncedIndex) {
+    setSyncedIndex(activeIndex);
+    if (activeIndex !== undefined) setSelectedImage(activeIndex);
+  }
 
   return (
     <div className="space-y-4">

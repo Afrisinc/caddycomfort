@@ -1,3 +1,7 @@
 node_modules/
 .env
 .claude/
+
+# Catalog source files (kept locally for npm run catalog:import)
+*.pdf
+/images/

@@ -16,6 +16,7 @@
     "prisma:studio": "prisma studio",
     "prisma:seed": "ts-node prisma/seed.ts",
     "user:role": "ts-node src/scripts/set-role.ts",
+    "catalog:import": "ts-node src/scripts/import-catalog.ts",
     "user:role:prod": "node dist/scripts/set-role.js"
   },
   "keywords": [],

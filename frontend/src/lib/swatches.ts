@@ -21,9 +21,21 @@ const SWATCH_HEX: Record<string, string> = {
   maroon: '#800000',
   khaki: '#c3b091',
   olive: '#6b7c32',
+  'olive green': '#3f4a2e',
+  plum: '#5b2a4e',
+  'light blue': '#bcd0e6',
+  creamy: '#e9e3d8',
 };
 
-const LIGHT_SWATCHES = new Set(['white', 'cream', 'beige', 'silver', 'yellow']);
+const LIGHT_SWATCHES = new Set([
+  'white',
+  'cream',
+  'creamy',
+  'beige',
+  'silver',
+  'yellow',
+  'light blue',
+]);
 
 export function swatchColor(name: string): string | undefined {
   const key = name.trim().toLowerCase();
